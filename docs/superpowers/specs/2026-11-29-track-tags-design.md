@@ -128,8 +128,10 @@ OpenAPI (`docs/openapi.json`) gains the three routes and the `tags` field.
 Queue behaviour: changing the filter while a track is playing keeps the
 current track playing; next/previous then move through the filtered list. If
 the playing track is filtered out, it finishes and playback stops at its end
-rather than jumping. (Reasoned, not measured; check against `lib/audio.ts`
-`setPlaylist` during the plan.)
+rather than jumping. Measured in `lib/audio.ts`: `setPlaylist` sets
+`currentIndex = -1` for a queue without the loaded track, and `ended` only
+advances when `currentIndex >= 0`. Pressing next from that state starts the
+first filtered track.
 
 ## Embed player
 

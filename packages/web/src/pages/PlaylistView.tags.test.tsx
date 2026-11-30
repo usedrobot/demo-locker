@@ -15,6 +15,7 @@ vi.mock("../lib/api", () => ({
     get: vi.fn(),
     update: vi.fn(),
     reorder: vi.fn(async () => ({})),
+    addTrack: vi.fn(async () => ({})),
     artworkUrl: () => null,
   },
   tracks: {
@@ -177,5 +178,35 @@ describe("PlaylistView tag filter", () => {
     expect(buttonWith("[acoustic]")).toBeUndefined();
     expect(handles()).toBe(2);
     expect(lastQueue().map((t) => t.id)).toEqual(["tr-a", "tr-b"]);
+  });
+
+  it("keeps the queue filtered when load() re-runs after adding a track", async () => {
+    await renderAs(null, [A, B, C]);
+    await click(buttonWith("[acoustic]"));
+
+    const D = mk("tr-d", "delta take", ["full band"]);
+    vi.mocked(tracksApi.list).mockResolvedValue({ tracks: [D] });
+    getMock.mockResolvedValue({ playlist, tracks: [A, B, C, D] });
+    await click(buttonWith("[+ add tracks]"));
+    setPlaylistMock.mockClear();
+    await click(buttonWith("[+ add]"));
+
+    expect(setPlaylistMock).toHaveBeenCalled();
+    for (const call of setPlaylistMock.mock.calls) {
+      expect((call[0] as Track[]).map((t) => t.id)).toEqual(["tr-a", "tr-c"]);
+    }
+  });
+
+  it("drops an untagged track from the queue while the tag survives elsewhere", async () => {
+    await renderAs(null, [A, B, C]);
+    await click(buttonWith("[acoustic]"));
+    expect(lastQueue().map((t) => t.id)).toEqual(["tr-a", "tr-c"]);
+
+    removeTagMock.mockResolvedValue({ track: { ...C, tags: [] } });
+    await click(container.querySelector('[aria-label="Edit tags for charlie take"]') ?? undefined);
+    await click(container.querySelector('[aria-label="Remove tag acoustic"]') ?? undefined);
+
+    expect(text()).not.toContain("charlie take");
+    expect(lastQueue().map((t) => t.id)).toEqual(["tr-a"]);
   });
 });

@@ -69,19 +69,22 @@ export default function Invite({ token }: Props) {
   }
   const shown = filterByTag(tracks, activeTag);
 
-  // The queue follows the view. Skips the first run: the invite load queues it.
-  const lastQueuedTagRef = useRef<string | null>(null);
-  const tracksRef = useRef(tracks);
-  tracksRef.current = tracks;
-  const playlistIdRef = useRef<string | null>(null);
-  playlistIdRef.current = playlist?.id ?? null;
+  // The queue follows the view: re-queue whenever WHICH tracks are shown
+  // changes, never on a pure reorder (which queues its own order). The first
+  // run only records.
+  const activeTagRef = useRef(activeTag);
+  activeTagRef.current = activeTag;
+  const shownKey = shown.map((t) => t.id).sort().join("\u0000");
+  const lastShownKeyRef = useRef<string | null>(null);
+  const playlistId = playlist?.id ?? null;
   useEffect(() => {
-    if (lastQueuedTagRef.current === activeTag) return;
-    lastQueuedTagRef.current = activeTag;
-    if (playlistIdRef.current) {
-      player.setPlaylist(filterByTag(tracksRef.current, activeTag), playlistIdRef.current);
-    }
-  }, [activeTag]);
+    const first = lastShownKeyRef.current === null;
+    if (lastShownKeyRef.current === shownKey) return;
+    lastShownKeyRef.current = shownKey;
+    if (first || !playlistId) return;
+    player.setPlaylist(shown, playlistId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shownKey, playlistId]);
 
   // "edit" is the stored permission value; re-arranging is all it grants. A
   // share link cannot upload — that is owner/collaborator only (see
@@ -103,7 +106,7 @@ export default function Invite({ token }: Props) {
       // Put it back, as PlaylistView does. This used to be an unhandled
       // rejection that left the page showing an order the server never took.
       setTracks(before);
-      player.setPlaylist(before, playlist.id);
+      player.setPlaylist(filterByTag(before, activeTagRef.current), playlist.id);
       setReorderError(err instanceof Error ? err.message : "couldn't reorder those tracks");
     }
   }

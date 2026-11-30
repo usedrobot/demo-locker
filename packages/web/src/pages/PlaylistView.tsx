@@ -144,15 +144,21 @@ export default function PlaylistView({ playlistId, onBack }: Props) {
   }
   const shown = filterByTag(tracks, activeTag);
 
-  // The queue follows the view. Skips the first run: load() queues the list.
-  const lastQueuedTagRef = useRef<string | null>(null);
-  const tracksRef = useRef(tracks);
-  tracksRef.current = tracks;
+  // The queue follows the view: re-queue whenever WHICH tracks are shown
+  // changes (a tag picked or cleared, an untag, an add), never on a pure
+  // reorder, which queues its own order. The first run only records.
+  const activeTagRef = useRef(activeTag);
+  activeTagRef.current = activeTag;
+  const shownKey = shown.map((t) => t.id).sort().join("\u0000");
+  const lastShownKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    if (lastQueuedTagRef.current === activeTag) return;
-    lastQueuedTagRef.current = activeTag;
-    player.setPlaylist(filterByTag(tracksRef.current, activeTag), playlistId);
-  }, [activeTag, playlistId]);
+    const first = lastShownKeyRef.current === null;
+    if (lastShownKeyRef.current === shownKey) return;
+    lastShownKeyRef.current = shownKey;
+    if (first) return;
+    player.setPlaylist(shown, playlistId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shownKey, playlistId]);
 
   // Completions for the tag editor, only for those who can use it. Cosmetic, so
   // a failed fetch just means no suggestions.
@@ -239,7 +245,7 @@ export default function PlaylistView({ playlistId, onBack }: Props) {
       const [r, me] = await Promise.all([api.get(playlistId), auth.me()]);
       setPlaylist(r.playlist);
       setTracks(r.tracks);
-      player.setPlaylist(r.tracks, playlistId);
+      player.setPlaylist(filterByTag(r.tracks, activeTagRef.current), playlistId);
       setLockerId(me.user.lockerOwnerId ?? me.user.id);
       setIsLockerOwner(me.user.lockerOwnerId === null);
       setLoadError("");
@@ -280,7 +286,7 @@ export default function PlaylistView({ playlistId, onBack }: Props) {
       // Put it back. A refused reorder that silently stuck would leave the
       // page showing an order the server does not have, until the next load.
       setTracks(before);
-      player.setPlaylist(before, playlistId);
+      player.setPlaylist(filterByTag(before, activeTagRef.current), playlistId);
       setWriteError(err instanceof Error ? err.message : "couldn't reorder those tracks");
     }
   }

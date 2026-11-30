@@ -27,6 +27,7 @@ vi.mock("../lib/api", () => ({
     list: vi.fn(async () => ({ tracks: [] })),
     delete: vi.fn(async () => ({})),
     rename: vi.fn(),
+    removeTag: vi.fn(),
   },
   shares: {
     listAll: vi.fn(async () => ({ shares: [] })),
@@ -1140,5 +1141,29 @@ describe("Home - tag filter", () => {
     setPlaylistMock.mockClear();
     await pickAcoustic();
     expect(setPlaylistMock).not.toHaveBeenCalled();
+  });
+
+  it("drops an untagged track from the library queue while the tag survives elsewhere", async () => {
+    playerStateBox.value = { track: lib[0], playing: true, playlistId: null };
+    vi.mocked(tracksApi.removeTag).mockResolvedValue({ track: { ...lib[2], tags: [] } });
+    render();
+    await flush();
+    await pickAcoustic();
+    expect(lastQueueIds()).toEqual(["t-a", "t-c"]);
+
+    await act(async () => {
+      container
+        .querySelector('[aria-label="Edit tags for charlie take"]')!
+        .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await act(async () => {
+      container
+        .querySelector('[aria-label="Remove tag acoustic"]')!
+        .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await flush();
+
+    expect(container.textContent).not.toContain("charlie take");
+    expect(lastQueueIds()).toEqual(["t-a"]);
   });
 });

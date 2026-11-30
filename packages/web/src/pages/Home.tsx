@@ -247,17 +247,19 @@ export default function Home({ onSelect, onLogout }: Props) {
   // When the library is what is queued, the queue follows the filter. A
   // playlist queue playing from elsewhere is left alone; the next library play
   // queues the filtered library anyway.
-  const lastQueuedTagRef = useRef<string | null>(null);
-  const libraryRef = useRef(library);
-  libraryRef.current = library;
+  const shownKey = shownLibrary.map((t) => t.id).sort().join("\u0000");
+  const lastShownKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    if (lastQueuedTagRef.current === activeTag) return;
-    lastQueuedTagRef.current = activeTag;
+    const first = lastShownKeyRef.current === null;
+    if (lastShownKeyRef.current === shownKey) return;
+    lastShownKeyRef.current = shownKey;
+    if (first) return;
     const st = player.getState();
     if (st.playlistId === null && st.track) {
-      player.setPlaylist(filterByTag(libraryRef.current, activeTag), null);
+      player.setPlaylist(shownLibrary, null);
     }
-  }, [activeTag]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shownKey]);
 
   function playLibraryTrack(id: string) {
     if (player.getState().track?.id === id) {

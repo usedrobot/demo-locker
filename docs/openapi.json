@@ -221,6 +221,13 @@
           "plays": {
             "type": "integer",
             "description": "Context-dependent like position and playlistIds. In the library listing (GET /tracks): total plays of this track through every playlist and the library. In a playlist listing (GET /playlists/{id}): plays that came through THAT playlist only. Absent on public and invite listings. A play is one POST to /tracks/{id}/plays or /public/v1/tracks/{id}/plays; every listener counts, the owner included."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Locker tags on this track, sorted. Present on GET /tracks, GET /playlists/{id}, GET /shares/invite/{token} and the tag routes; never on /public/v1 (see PublicTrackSummary)."
           }
         },
         "required": [
@@ -3566,6 +3573,213 @@
           },
           "404": {
             "description": "Not found, or not reachable by the presented credentials. Indistinguishable by design."
+          }
+        }
+      }
+    },
+    "/tracks/tags": {
+      "get": {
+        "summary": "List the locker's tags",
+        "description": "Every distinct tag on any track in the caller's locker, sorted. Scoped to the locker, never another's.",
+        "operationId": "listTrackTags",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The locker's tags.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "tags"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired session token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tracks/{id}/tags": {
+      "post": {
+        "summary": "Add a tag to a track",
+        "description": "Requires a session in the track's locker (owner or collaborator). Share tokens, listen or edit, never write tags. The tag is trimmed, lowercased and inner whitespace collapsed to one space; 1 to 30 characters after that. Adding a tag the track already has is a no-op. At most 10 tags per track.",
+        "operationId": "addTrackTag",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "tag": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "tag"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The track with its current tags.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "track": {
+                      "$ref": "#/components/schemas/Track"
+                    }
+                  },
+                  "required": [
+                    "track"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid tag (\"invalid tag\") or the track already has 10 tags (\"too many tags\").",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired session token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such track in the caller's locker.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tracks/{id}/tags/{tag}": {
+      "delete": {
+        "summary": "Remove a tag from a track",
+        "description": "Requires a session in the track's locker. The tag is matched after normalising, so case and spacing do not matter. Removing a tag the track does not have succeeds.",
+        "operationId": "removeTrackTag",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The track with its current tags.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "track": {
+                      "$ref": "#/components/schemas/Track"
+                    }
+                  },
+                  "required": [
+                    "track"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired session token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such track in the caller's locker.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }

@@ -7,7 +7,7 @@ import app from "../index.js";
 import { setDbFactory, type Database } from "../db/index.js";
 import { createSqliteDb } from "../db/sqlite.js";
 import { createFsBucket } from "../lib/storage-fs.js";
-import { users, playlists, sessions, shares } from "../db/schema.js";
+import { users, playlists, playlistTracks, sessions, shares } from "../db/schema.js";
 import { seedTrack } from "../test/seed.js";
 
 let db: Database;
@@ -19,6 +19,8 @@ let strangerToken: string;
 let listenToken: string;
 let editToken: string;
 let trackId: string;
+let plId: string;
+let ownerId: string;
 let otherTrackId: string;
 let strangerTrackId: string;
 
@@ -73,6 +75,8 @@ beforeAll(async () => {
   await db.insert(shares).values({ playlistId: pl.id, token: listenToken, permission: "listen", createdBy: owner.id });
   await db.insert(shares).values({ playlistId: pl.id, token: editToken, permission: "edit", createdBy: owner.id });
 
+  plId = pl.id;
+  ownerId = owner.id;
   trackId = (await seedTrack(db, { ownerId: owner.id, title: "t1", playlistIds: [pl.id] })).id;
   otherTrackId = (await seedTrack(db, { ownerId: owner.id, title: "t2" })).id;
   strangerTrackId = (await seedTrack(db, { ownerId: stranger.id, title: "s1" })).id;
@@ -176,5 +180,39 @@ describe("listings", () => {
     const res = await app.request(`/tracks/${otherTrackId}`, { method: "DELETE", headers: auth(ownerToken) }, env);
     expect(res.status).toBe(200);
     expect(await lockerTags(ownerToken)).toEqual(["acoustic"]);
+  });
+});
+
+describe("tags on playlist and share responses", () => {
+  type T = { id: string; tags?: string[] };
+
+  it("GET /playlists/:id carries tags for the owner session and a listen token", async () => {
+    for (const headers of [auth(ownerToken), auth(listenToken)]) {
+      const res = await app.request(`/playlists/${plId}`, { headers }, env);
+      expect(res.status).toBe(200);
+      const { tracks } = (await res.json()) as { tracks: T[] };
+      expect(tracks.find((t) => t.id === trackId)?.tags).toEqual(["acoustic"]);
+    }
+  });
+
+  it("GET /shares/invite/:token carries tags", async () => {
+    const res = await app.request(`/shares/invite/${listenToken}`, {}, env);
+    expect(res.status).toBe(200);
+    const { tracks } = (await res.json()) as { tracks: T[] };
+    expect(tracks.find((t) => t.id === trackId)?.tags).toEqual(["acoustic"]);
+  });
+
+  it("never puts tags on /public/v1", async () => {
+    const [pub] = await db
+      .insert(playlists)
+      .values({ ownerId, name: "pub", isPublic: true })
+      .returning();
+    await db.insert(playlistTracks).values({ playlistId: pub.id, trackId, position: 0 });
+    const res = await app.request(`/public/v1/playlists/${pub.id}`, {}, env);
+    expect(res.status).toBe(200);
+    const { playlist } = (await res.json()) as { playlist: { tracks: object[] } };
+    const tracks = playlist.tracks;
+    expect(tracks.length).toBeGreaterThan(0);
+    for (const t of tracks) expect("tags" in t).toBe(false);
   });
 });

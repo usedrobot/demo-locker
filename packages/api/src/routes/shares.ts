@@ -11,6 +11,7 @@ import { publicShare } from "../lib/public-share.js";
 import { resolveDisplayNames } from "../lib/display-name.js";
 import { requestSessionUserId } from "../lib/playlist-access.js";
 import { lockerIdOf } from "../lib/locker.js";
+import { tagsForTracks } from "../lib/tags.js";
 import type { Env } from "../types.js";
 
 const sharesRouter = new Hono<Env>();
@@ -281,6 +282,8 @@ sharesRouter.get("/invite/:token", async (c) => {
     ...trackList.map((t: TrackInPlaylist) => t.uploadedBy),
   ]);
 
+  const tagMap = await tagsForTracks(db, trackList.map((t: TrackInPlaylist) => t.id));
+
   return c.json({
     permission: share.permission,
     // publicPlaylist here: an anonymous invite holder must not learn the id
@@ -292,7 +295,7 @@ sharesRouter.get("/invite/:token", async (c) => {
     // leak the 0.2.8 review closed everywhere except the one route that
     // listeners, not owners, actually use.
     tracks: trackList.map((t: TrackInPlaylist) =>
-      publicTrack(t, actingUserId, names, { position: t.position })
+      publicTrack(t, actingUserId, names, { position: t.position, tags: tagMap.get(t.id) ?? [] })
     ),
     // The playlist's own colour wins; older playlists without one fall back
     // to the owner's.

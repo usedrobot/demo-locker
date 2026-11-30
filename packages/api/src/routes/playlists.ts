@@ -20,6 +20,7 @@ import { lockerIdOf, isLockerOwner } from "../lib/locker.js";
 import { publicTrack } from "../lib/public-track.js";
 import { isValidAccent, randomAccent } from "../lib/accent.js";
 import { playCountsInPlaylist } from "../lib/plays.js";
+import { tagsForTracks } from "../lib/tags.js";
 import { publicPlaylist, type PlaylistRow } from "../lib/public-playlist.js";
 import { resolveDisplayNames } from "../lib/display-name.js";
 import {
@@ -124,10 +125,15 @@ playlistsRouter.get("/:id", async (c) => {
   ]);
   // Plays that came through THIS playlist, not the track's total.
   const playCounts = await playCountsInPlaylist(db, id);
+  const tagMap = await tagsForTracks(db, trackList.map((t: TrackInPlaylist) => t.id));
   return c.json({
     playlist: publicPlaylist(playlist, actingUserId, names),
     tracks: trackList.map((t: TrackInPlaylist) =>
-      publicTrack(t, actingUserId, names, { position: t.position, plays: playCounts.get(t.id) ?? 0 })
+      publicTrack(t, actingUserId, names, {
+        position: t.position,
+        plays: playCounts.get(t.id) ?? 0,
+        tags: tagMap.get(t.id) ?? [],
+      })
     ),
   });
 });

@@ -133,6 +133,21 @@ export const playlistTracks = sqliteTable(
   ]
 );
 
+// Free-text labels a locker member puts on a track. Stored normalised (see
+// lib/tags.ts), so (trackId, tag) is unique per track. Deleting a track drops
+// its tags.
+export const trackTags = sqliteTable(
+  "track_tags",
+  {
+    trackId: text("track_id")
+      .notNull()
+      .references(() => tracks.id, { onDelete: "cascade" }),
+    tag: text("tag").notNull(),
+    addedAt: integer("added_at", { mode: "timestamp_ms" }).notNull().$defaultFn(now),
+  },
+  (t) => [primaryKey({ columns: [t.trackId, t.tag] })]
+);
+
 // One row per play start, written by the client when playback of a track
 // actually begins (see routes/tracks.ts POST /:id/plays and the public
 // twin). Every listener counts, the owner included — no dedupe. playlistId is

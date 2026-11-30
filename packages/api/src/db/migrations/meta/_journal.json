@@ -71,6 +71,13 @@
       "when": 1790938902372,
       "tag": "0009_playlist_accent",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1796050857356,
+      "tag": "0010_track_tags",
+      "breakpoints": true
     }
   ]
 }

@@ -937,8 +937,6 @@ export default function Home({ onSelect, onLogout }: Props) {
               <span style={{ color: "var(--fg-dim)", fontSize: "12px", flex: "none" }}>
                 {formatDuration(t.duration)}
               </span>
-              {/* Any locker member may rename, as with playlists — a title is
-                  not destructive, so it is not gated like delete. */}
               <button
                 onClick={(e) => {
                   e.stopPropagation();
@@ -951,6 +949,8 @@ export default function Home({ onSelect, onLogout }: Props) {
               >
                 [#]
               </button>
+              {/* Any locker member may rename, as with playlists — a title is
+                  not destructive, so it is not gated like delete. */}
               {renamingTrackId !== t.id && (
                 <button
                   onClick={(e) => startTrackRename(e, t)}

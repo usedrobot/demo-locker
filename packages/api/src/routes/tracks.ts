@@ -416,13 +416,9 @@ tracksRouter.delete("/:id/tags/:tag", requireAuth, async (c) => {
   if (!track || track.ownerId !== lockerIdOf(user)) {
     return c.json({ error: "not found" }, 404);
   }
-  let raw = c.req.param("tag");
-  try {
-    raw = decodeURIComponent(raw);
-  } catch {
-    // malformed escape: fall through with the raw segment
-  }
-  const tag = normalizeTag(raw);
+  // Hono has already percent-decoded the param once; decoding again would
+  // make a tag like "a%41" unreachable.
+  const tag = normalizeTag(c.req.param("tag"));
   if (tag) {
     await db.delete(trackTags).where(and(eq(trackTags.trackId, track.id), eq(trackTags.tag, tag)));
   }

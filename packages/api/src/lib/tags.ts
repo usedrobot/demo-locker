@@ -6,12 +6,16 @@ import { trackTags, tracks } from "../db/schema.js";
 export const MAX_TAGS_PER_TRACK = 10;
 export const MAX_TAG_LENGTH = 30;
 
-// trim, lowercase, collapse inner whitespace. Null when not a string or the
-// result is outside 1..MAX_TAG_LENGTH characters.
+// trim, lowercase, collapse inner whitespace. Null when not a string, the
+// result is outside 1..MAX_TAG_LENGTH characters, or it contains a slash or
+// backslash, or is only dots.
 export function normalizeTag(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const tag = raw.trim().toLowerCase().replace(/\s+/g, " ");
   if (tag.length < 1 || tag.length > MAX_TAG_LENGTH) return null;
+  // Tags travel in the URL path of DELETE /tracks/:id/tags/:tag, so anything
+  // path-like (separators, "." and "..") could never be addressed again.
+  if (/[/\\]/.test(tag) || /^\.+$/.test(tag)) return null;
   return tag;
 }
 

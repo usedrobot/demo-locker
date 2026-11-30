@@ -126,6 +126,11 @@ describe("POST /tracks/:id/tags", () => {
     expect((await libraryTags(ownerToken)).get(trackId)).toEqual(["acoustic"]);
   });
 
+  it("rejects a path-like tag with 400", async () => {
+    const res = await addTag(trackId, "..", auth(ownerToken));
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toMatch(/invalid tag/i);
+  });
   it("rejects an 11th tag and an over-long tag", async () => {
     for (let i = 0; i < 9; i++) expect((await addTag(otherTrackId, `tag${i}`, auth(ownerToken))).status).toBe(200);
     expect((await addTag(otherTrackId, "tag9", auth(ownerToken))).status).toBe(200); // 10th
@@ -151,6 +156,16 @@ describe("DELETE /tracks/:id/tags/:tag", () => {
     expect((await delTag(trackId, "never-there", auth(ownerToken))).status).toBe(200);
   });
 
+  it("removes a tag containing a percent escape, encoded as the web client does", async () => {
+    const add = await addTag(trackId, "a%41", auth(ownerToken));
+    expect(add.status).toBe(200);
+    expect(((await add.json()) as { track: { tags: string[] } }).track.tags).toContain("a%41");
+    expect(encodeURIComponent("a%41")).toBe("a%2541");
+    const res = await delTag(trackId, "a%41", auth(ownerToken));
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { track: { tags: string[] } }).track.tags).not.toContain("a%41");
+    expect((await libraryTags(ownerToken)).get(trackId)).not.toContain("a%41");
+  });
   it("404s for a stranger and leaves the tag", async () => {
     expect((await delTag(trackId, "acoustic", auth(strangerToken))).status).toBe(404);
     expect((await libraryTags(ownerToken)).get(trackId)).toEqual(["acoustic"]);

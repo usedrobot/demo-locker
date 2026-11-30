@@ -17,6 +17,13 @@ describe("normalizeTag", () => {
     expect(normalizeTag(5)).toBeNull();
     expect(normalizeTag(null)).toBeNull();
   });
+  it("rejects path-like tags that cannot travel in a URL path", () => {
+    expect(normalizeTag("..")).toBeNull();
+    expect(normalizeTag(".")).toBeNull();
+    expect(normalizeTag("a/b")).toBeNull();
+    expect(normalizeTag("a\\b")).toBeNull();
+    expect(normalizeTag("a.b")).toBe("a.b");
+  });
   it("accepts exactly 30 characters", () => {
     expect(normalizeTag("x".repeat(30))).toBe("x".repeat(30));
   });

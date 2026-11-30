@@ -10,6 +10,8 @@ import {
 import { player } from "../lib/audio";
 import { getAccent, nextAccent, previewAccent } from "../lib/theme";
 import TrackList from "../components/TrackList";
+import TagFilter from "../components/TagFilter";
+import { tagsIn, filterByTag } from "../lib/tags";
 import DownloadAllButton from "../components/DownloadAllButton";
 import Comments from "../components/Comments";
 import SharePanel from "../components/SharePanel";
@@ -23,6 +25,10 @@ type Props = {
 export default function PlaylistView({ playlistId, onBack }: Props) {
   const [playlist, setPlaylist] = useState<Playlist | null>(null);
   const [tracks, setTracks] = useState<Track[]>([]);
+  // One tag at a time narrows the list, the player queue and [↓ all]. Reorder
+  // is off while it is set: a drag on a subset has no meaning for the full order.
+  const [activeTag, setActiveTag] = useState<string | null>(null);
+  const [tagSuggestions, setTagSuggestions] = useState<string[]>([]);
   const [playerState, setPlayerState] = useState(player.getState());
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
   // Which locker this session acts in — the same resolution the API does in
@@ -129,6 +135,49 @@ export default function PlaylistView({ playlistId, onBack }: Props) {
   // Both halves are required: the server checks locker membership first and
   // ownership second, and this is that pair.
   const isOwner = canManage && isLockerOwner;
+
+  const availableTags = tagsIn(tracks);
+  // The last track carrying the active tag was untagged or removed: clear the
+  // filter rather than leave an empty list with drag disabled.
+  if (activeTag !== null && !availableTags.includes(activeTag)) {
+    setActiveTag(null);
+  }
+  const shown = filterByTag(tracks, activeTag);
+
+  // The queue follows the view. Skips the first run: load() queues the list.
+  const lastQueuedTagRef = useRef<string | null>(null);
+  const tracksRef = useRef(tracks);
+  tracksRef.current = tracks;
+  useEffect(() => {
+    if (lastQueuedTagRef.current === activeTag) return;
+    lastQueuedTagRef.current = activeTag;
+    player.setPlaylist(filterByTag(tracksRef.current, activeTag), playlistId);
+  }, [activeTag, playlistId]);
+
+  // Completions for the tag editor, only for those who can use it. Cosmetic, so
+  // a failed fetch just means no suggestions.
+  useEffect(() => {
+    if (!canManage) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const r = await tracksApi.allTags();
+        if (!cancelled) setTagSuggestions(r.tags);
+      } catch {
+        /* suggestions are optional */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [canManage]);
+
+  function handleTrackChange(updated: Track) {
+    setTracks((ts) => ts.map((t) => (t.id === updated.id ? updated : t)));
+    setTagSuggestions((s) =>
+      Array.from(new Set([...s, ...(updated.tags ?? [])])).sort()
+    );
+  }
 
   async function commitRename() {
     if (!playlist) return;
@@ -414,7 +463,7 @@ export default function PlaylistView({ playlistId, onBack }: Props) {
                 [+ add tracks]
               </button>
             )}
-            <DownloadAllButton tracks={tracks} playlistName={playlist.name} />
+            <DownloadAllButton tracks={shown} playlistName={playlist.name} />
 
             {canManage && (
               <button
@@ -474,10 +523,16 @@ export default function PlaylistView({ playlistId, onBack }: Props) {
       )}
 
       <div style={{ borderTop: "1px solid var(--border)" }}>
+        <div style={{ padding: availableTags.length > 0 ? "0.5rem 0" : 0 }}>
+          <TagFilter tags={availableTags} active={activeTag} onChange={setActiveTag} />
+        </div>
         <TrackList
-          tracks={tracks}
+          tracks={shown}
           playlistId={playlistId}
-          onReorder={handleReorder}
+          onReorder={activeTag === null ? handleReorder : undefined}
+          canTag={canManage}
+          tagSuggestions={tagSuggestions}
+          onTrackChange={handleTrackChange}
           onRemove={(id) => {
             setTracks(tracks.filter((t) => t.id !== id));
             if (selectedTrackId === id) setSelectedTrackId(null);

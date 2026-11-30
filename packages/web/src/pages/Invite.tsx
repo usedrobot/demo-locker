@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   shares as sharesApi,
   playlists as playlistsApi,
@@ -9,6 +9,8 @@ import {
 import { player } from "../lib/audio";
 import { previewAccent } from "../lib/theme";
 import TrackList from "../components/TrackList";
+import TagFilter from "../components/TagFilter";
+import { tagsIn, filterByTag } from "../lib/tags";
 import DownloadAllButton from "../components/DownloadAllButton";
 import Comments from "../components/Comments";
 function PoweredBy() {
@@ -27,6 +29,7 @@ type Props = {
 export default function Invite({ token }: Props) {
   const [playlist, setPlaylist] = useState<Playlist | null>(null);
   const [tracks, setTracks] = useState<Track[]>([]);
+  const [activeTag, setActiveTag] = useState<string | null>(null);
   const [permission, setPermission] = useState<string>("listen");
   const [error, setError] = useState("");
   const [reorderError, setReorderError] = useState("");
@@ -59,6 +62,26 @@ export default function Invite({ token }: Props) {
   }, [token]);
 
   useEffect(() => player.subscribe(setPlayerState), []);
+
+  const availableTags = tagsIn(tracks);
+  if (activeTag !== null && !availableTags.includes(activeTag)) {
+    setActiveTag(null);
+  }
+  const shown = filterByTag(tracks, activeTag);
+
+  // The queue follows the view. Skips the first run: the invite load queues it.
+  const lastQueuedTagRef = useRef<string | null>(null);
+  const tracksRef = useRef(tracks);
+  tracksRef.current = tracks;
+  const playlistIdRef = useRef<string | null>(null);
+  playlistIdRef.current = playlist?.id ?? null;
+  useEffect(() => {
+    if (lastQueuedTagRef.current === activeTag) return;
+    lastQueuedTagRef.current = activeTag;
+    if (playlistIdRef.current) {
+      player.setPlaylist(filterByTag(tracksRef.current, activeTag), playlistIdRef.current);
+    }
+  }, [activeTag]);
 
   // "edit" is the stored permission value; re-arranging is all it grants. A
   // share link cannot upload — that is owner/collaborator only (see
@@ -127,7 +150,7 @@ export default function Invite({ token }: Props) {
           </div>
           <AsciiText text={playlist.name} />
           <div style={{ display: "flex", flexWrap: "wrap", gap: "0.25rem 0.75rem", marginTop: "0.4rem" }}>
-            <DownloadAllButton tracks={tracks} playlistName={playlist.name} />
+            <DownloadAllButton tracks={shown} playlistName={playlist.name} />
           </div>
         </div>
       </div>
@@ -138,9 +161,12 @@ export default function Invite({ token }: Props) {
             {reorderError}
           </div>
         )}
+        <div style={{ padding: availableTags.length > 0 ? "0.5rem 0" : 0 }}>
+          <TagFilter tags={availableTags} active={activeTag} onChange={setActiveTag} />
+        </div>
         <TrackList
-          tracks={tracks}
-          onReorder={canReorder ? handleReorder : undefined}
+          tracks={shown}
+          onReorder={canReorder && activeTag === null ? handleReorder : undefined}
           selectedId={selectedTrackId}
           onSelect={setSelectedTrackId}
         />

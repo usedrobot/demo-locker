@@ -53,9 +53,14 @@ vi.mock("../lib/api", () => ({
     typeof err === "object" && err !== null && (err as { status?: number }).status === 401,
 }));
 
+// Mutable so a test can say what is queued (see the tag filter tests).
+const playerStateBox = vi.hoisted(() => ({
+  value: { track: null, playing: false, duration: 0, currentTime: 0 } as Record<string, unknown>,
+}));
+
 vi.mock("../lib/audio", () => ({
   player: {
-    getState: () => ({ track: null, playing: false, duration: 0, currentTime: 0 }),
+    getState: () => playerStateBox.value,
     subscribe: () => () => {},
     setPlaylist: vi.fn(),
     play: vi.fn(),
@@ -90,6 +95,7 @@ import {
   auth,
 } from "../lib/api";
 import type { Share } from "../lib/api";
+import { player } from "../lib/audio";
 
 const listPlaylistsMock = vi.mocked(playlistsApi.list);
 const listTracksMock = vi.mocked(tracksApi.list);
@@ -1051,5 +1057,88 @@ describe("Home — renaming a track", () => {
     await flush();
     expect(renameInput()!.value).toBe("new name");
     expect(container.querySelector('[role="alert"]')!.textContent).toContain("not found");
+  });
+});
+
+describe("Home - tag filter", () => {
+  const setPlaylistMock = vi.mocked(player.setPlaylist);
+  const playMock = vi.mocked(player.play);
+  const lib = [
+    track({ id: "t-a", title: "alpha take", tags: ["acoustic"] }),
+    track({ id: "t-b", title: "bravo take", tags: ["full band"] }),
+    track({ id: "t-c", title: "charlie take", tags: ["acoustic"] }),
+  ];
+  const chip = (t: string) =>
+    Array.from(container.querySelectorAll("button")).find((b) => b.textContent === t);
+  const lastQueueIds = () =>
+    (setPlaylistMock.mock.calls.at(-1)![0] as Track[]).map((t) => t.id);
+
+  beforeEach(() => {
+    listPlaylistsMock.mockReset();
+    listPlaylistsMock.mockResolvedValue({ playlists: [] });
+    listTracksMock.mockReset();
+    listTracksMock.mockResolvedValue({ tracks: lib });
+    meMock.mockReset();
+    meMock.mockResolvedValue({ user: OWNER });
+    setPlaylistMock.mockClear();
+    playMock.mockClear();
+    playerStateBox.value = { track: null, playing: false, duration: 0, currentTime: 0 };
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  async function pickAcoustic() {
+    await act(async () => {
+      chip("[acoustic]")!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+  }
+
+  it("a library chip narrows the rows, and playing queues the filtered library", async () => {
+    render();
+    await flush();
+    expect(container.textContent).toContain("bravo take");
+
+    await pickAcoustic();
+    expect(container.textContent).toContain("alpha take");
+    expect(container.textContent).not.toContain("bravo take");
+
+    await act(async () => {
+      container
+        .querySelector('button[aria-label="Play alpha take"]')!
+        .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(lastQueueIds()).toEqual(["t-a", "t-c"]);
+    expect(setPlaylistMock.mock.calls.at(-1)![1]).toBeNull();
+    expect(playMock).toHaveBeenCalledWith("t-a");
+  });
+
+  it("re-queues the filtered library on filter change when the library is what is queued", async () => {
+    playerStateBox.value = { track: lib[0], playing: true, playlistId: null };
+    render();
+    await flush();
+    setPlaylistMock.mockClear();
+
+    await pickAcoustic();
+    expect(lastQueueIds()).toEqual(["t-a", "t-c"]);
+    expect(setPlaylistMock.mock.calls.at(-1)![1]).toBeNull();
+  });
+
+  it("leaves a playlist queue alone on filter change", async () => {
+    playerStateBox.value = { track: lib[0], playing: true, playlistId: "p-9" };
+    render();
+    await flush();
+    setPlaylistMock.mockClear();
+
+    await pickAcoustic();
+    expect(setPlaylistMock).not.toHaveBeenCalled();
+  });
+
+  it("does not re-queue when nothing is loaded", async () => {
+    render();
+    await flush();
+    setPlaylistMock.mockClear();
+    await pickAcoustic();
+    expect(setPlaylistMock).not.toHaveBeenCalled();
   });
 });

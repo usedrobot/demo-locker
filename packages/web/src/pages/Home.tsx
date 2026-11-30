@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import {
   playlists as api,
   tracks as tracksApi,
@@ -18,6 +18,9 @@ import Attribution from "../components/Attribution";
 import PlayCount from "../components/PlayCount";
 import Upload from "../components/Upload";
 import PendingTrackRow from "../components/PendingTrackRow";
+import TagFilter from "../components/TagFilter";
+import TagEditor from "../components/TagEditor";
+import { tagsIn, filterByTag } from "../lib/tags";
 import { useUploadQueue } from "../lib/use-upload-queue";
 
 type Props = {
@@ -34,6 +37,8 @@ export default function Home({ onSelect, onLogout }: Props) {
   const [loadError, setLoadError] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [library, setLibrary] = useState<Track[]>([]);
+  const [activeTag, setActiveTag] = useState<string | null>(null);
+  const [tagEditId, setTagEditId] = useState<string | null>(null);
   const [confirmTrackDeleteId, setConfirmTrackDeleteId] = useState<string | null>(null);
   // Inline track rename: one row at a time. The ref dedupes Enter followed by
   // the blur that closing the editor causes, which would otherwise PATCH twice.
@@ -231,12 +236,35 @@ export default function Home({ onSelect, onLogout }: Props) {
     setNewName("");
   }
 
+  const libraryTags = tagsIn(library);
+  // The last track carrying the active tag was untagged or deleted: clear the
+  // filter rather than show an empty library.
+  if (activeTag !== null && !libraryTags.includes(activeTag)) {
+    setActiveTag(null);
+  }
+  const shownLibrary = filterByTag(library, activeTag);
+
+  // When the library is what is queued, the queue follows the filter. A
+  // playlist queue playing from elsewhere is left alone; the next library play
+  // queues the filtered library anyway.
+  const lastQueuedTagRef = useRef<string | null>(null);
+  const libraryRef = useRef(library);
+  libraryRef.current = library;
+  useEffect(() => {
+    if (lastQueuedTagRef.current === activeTag) return;
+    lastQueuedTagRef.current = activeTag;
+    const st = player.getState();
+    if (st.playlistId === null && st.track) {
+      player.setPlaylist(filterByTag(libraryRef.current, activeTag), null);
+    }
+  }, [activeTag]);
+
   function playLibraryTrack(id: string) {
     if (player.getState().track?.id === id) {
       player.toggle();
       return;
     }
-    player.setPlaylist(library, null);
+    player.setPlaylist(shownLibrary, null);
     player.play(id);
   }
 
@@ -795,6 +823,9 @@ export default function Home({ onSelect, onLogout }: Props) {
         <div className="box-header" style={{ marginBottom: 0 }}>tracks</div>
         <Upload onPick={uploads.queue} />
       </div>
+      <div style={{ padding: libraryTags.length > 0 ? "0.5rem 0" : 0 }}>
+        <TagFilter tags={libraryTags} active={activeTag} onChange={setActiveTag} />
+      </div>
       <div style={{ borderTop: "1px solid var(--border)" }}>
         {uploads.pending.map((p, i) => (
           <PendingTrackRow
@@ -811,11 +842,11 @@ export default function Home({ onSelect, onLogout }: Props) {
             no tracks yet
           </div>
         )}
-        {library.map((t) => {
+        {shownLibrary.map((t) => {
           const isPlaying = playerState.track?.id === t.id && playerState.playing;
           return (
+            <Fragment key={t.id}>
             <div
-              key={t.id}
               data-track-row
               onClick={() => playLibraryTrack(t.id)}
               style={{
@@ -875,6 +906,11 @@ export default function Home({ onSelect, onLogout }: Props) {
                 </button>
               )}
               <Attribution mine={t.uploadedByMe} name={t.uploadedByName} verb="Uploaded" />
+              {t.tags && t.tags.length > 0 && (
+                <span style={{ color: "var(--fg-dim)", fontSize: "12px", flex: "none" }}>
+                  {t.tags.map((tag) => `#${tag}`).join(" ")}
+                </span>
+              )}
               {/* Which playlists hold this track. Names, not ids; a library-only
                   track shows nothing rather than "0 playlists". */}
               {(t.playlistIds ?? []).length > 0 && (
@@ -901,6 +937,18 @@ export default function Home({ onSelect, onLogout }: Props) {
               </span>
               {/* Any locker member may rename, as with playlists — a title is
                   not destructive, so it is not gated like delete. */}
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setTagEditId(tagEditId === t.id ? null : t.id);
+                }}
+                title="Edit tags"
+                aria-label={`Edit tags for ${t.title}`}
+                aria-expanded={tagEditId === t.id}
+                style={linkStyle}
+              >
+                [#]
+              </button>
               {renamingTrackId !== t.id && (
                 <button
                   onClick={(e) => startTrackRename(e, t)}
@@ -933,6 +981,18 @@ export default function Home({ onSelect, onLogout }: Props) {
                 </button>
               )}
             </div>
+            {tagEditId === t.id && (
+              <div style={{ padding: "0.25rem 0 0.5rem 2.5ch", borderBottom: "1px solid var(--border)" }}>
+                <TagEditor
+                  track={t}
+                  suggestions={libraryTags}
+                  onChange={(updated) =>
+                    setLibrary((lib) => lib.map((x) => (x.id === updated.id ? updated : x)))
+                  }
+                />
+              </div>
+            )}
+            </Fragment>
           );
         })}
       </div>

@@ -1,7 +1,7 @@
-import { Hono } from "hono";
-import { desc, eq, sql } from "drizzle-orm";
+import { Hono, type Context } from "hono";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
-import { tracks } from "../db/schema.js";
+import { trackTags, tracks } from "../db/schema.js";
 import { requireAuth } from "../lib/session.js";
 import {
   requestCanAccessTrack,
@@ -10,6 +10,7 @@ import {
 } from "../lib/playlist-access.js";
 import { addTrackToPlaylist, playlistIdsForTracks } from "../lib/playlist-membership.js";
 import { recordPlay, playCountsForTracks } from "../lib/plays.js";
+import { MAX_TAGS_PER_TRACK, normalizeTag, tagsForTracks, tagsInLocker } from "../lib/tags.js";
 import { lockerIdOf, lockerIdForUserId, isLockerOwner } from "../lib/locker.js";
 import { buildStreamResponse } from "../lib/stream-response.js";
 import { publicTrack, type TrackRow } from "../lib/public-track.js";
@@ -184,14 +185,23 @@ tracksRouter.get("/", requireAuth, async (c) => {
   const membership = await playlistIdsForTracks(db, rows.map((t: TrackRow) => t.id));
   // Total plays per track, everywhere (lib/plays.ts).
   const playCounts = await playCountsForTracks(db, rows.map((t: TrackRow) => t.id));
+  const tagMap = await tagsForTracks(db, rows.map((t: TrackRow) => t.id));
   return c.json({
     tracks: rows.map((t: TrackRow) =>
       publicTrack(t, user.id, names, {
         playlistIds: membership.get(t.id) ?? [],
         plays: playCounts.get(t.id) ?? 0,
+        tags: tagMap.get(t.id) ?? [],
       })
     ),
   });
+});
+
+// Every distinct tag in the caller's locker, for the library's filter chips.
+// Registered before any /:id route so "tags" is never read as a track id.
+tracksRouter.get("/tags", requireAuth, async (c) => {
+  const db = getDb(c.env.DB);
+  return c.json({ tags: await tagsInLocker(db, lockerIdOf(c.get("user"))) });
 });
 
 // Record a play. The client posts this once when playback of a track starts;
@@ -343,12 +353,80 @@ tracksRouter.patch("/:id", requireAuth, async (c) => {
   const names = await resolveDisplayNames(db, user.id, lockerId, [updated.uploadedBy]);
   const membership = await playlistIdsForTracks(db, [updated.id]);
   const playCounts = await playCountsForTracks(db, [updated.id]);
+  const tagMap = await tagsForTracks(db, [updated.id]);
   return c.json({
     track: publicTrack(updated, user.id, names, {
       playlistIds: membership.get(updated.id) ?? [],
       plays: playCounts.get(updated.id) ?? 0,
+      tags: tagMap.get(updated.id) ?? [],
     }),
   });
+});
+
+// Tags are written only by a session in the track's locker (owner or
+// collaborator). requireAuth means a share token, listen or edit, is a 401
+// here, and the ownerId check is the same non-enumerable 404 as PATCH /:id.
+async function tagResponse(
+  c: Context<Env>,
+  db: ReturnType<typeof getDb>,
+  track: TrackRow
+) {
+  const user = c.get("user");
+  const names = await resolveDisplayNames(db, user.id, lockerIdOf(user), [track.uploadedBy]);
+  const membership = await playlistIdsForTracks(db, [track.id]);
+  const playCounts = await playCountsForTracks(db, [track.id]);
+  const tagMap = await tagsForTracks(db, [track.id]);
+  return c.json({
+    track: publicTrack(track, user.id, names, {
+      playlistIds: membership.get(track.id) ?? [],
+      plays: playCounts.get(track.id) ?? 0,
+      tags: tagMap.get(track.id) ?? [],
+    }),
+  });
+}
+
+// Add a tag. Body: { tag }. Re-adding an existing tag is a 200 no-op.
+tracksRouter.post("/:id/tags", requireAuth, async (c) => {
+  const db = getDb(c.env.DB);
+  const user = c.get("user");
+  const [track] = await db.select().from(tracks).where(eq(tracks.id, c.req.param("id"))).limit(1);
+  if (!track || track.ownerId !== lockerIdOf(user)) {
+    return c.json({ error: "not found" }, 404);
+  }
+  const body = (await c.req.json().catch(() => null)) as { tag?: unknown } | null;
+  const tag = normalizeTag(body?.tag);
+  if (!tag) return c.json({ error: "invalid tag" }, 400);
+
+  const existing = (await tagsForTracks(db, [track.id])).get(track.id) ?? [];
+  if (!existing.includes(tag)) {
+    if (existing.length >= MAX_TAGS_PER_TRACK) {
+      return c.json({ error: "too many tags" }, 400);
+    }
+    await db.insert(trackTags).values({ trackId: track.id, tag }).onConflictDoNothing();
+  }
+  return tagResponse(c, db, track);
+});
+
+// Remove a tag. The URL segment is normalised like a body tag; an absent tag
+// is a 200.
+tracksRouter.delete("/:id/tags/:tag", requireAuth, async (c) => {
+  const db = getDb(c.env.DB);
+  const user = c.get("user");
+  const [track] = await db.select().from(tracks).where(eq(tracks.id, c.req.param("id"))).limit(1);
+  if (!track || track.ownerId !== lockerIdOf(user)) {
+    return c.json({ error: "not found" }, 404);
+  }
+  let raw = c.req.param("tag");
+  try {
+    raw = decodeURIComponent(raw);
+  } catch {
+    // malformed escape: fall through with the raw segment
+  }
+  const tag = normalizeTag(raw);
+  if (tag) {
+    await db.delete(trackTags).where(and(eq(trackTags.trackId, track.id), eq(trackTags.tag, tag)));
+  }
+  return tagResponse(c, db, track);
 });
 
 // Delete a track. The locker owner may delete anything in their locker; a

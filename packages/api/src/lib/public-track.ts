@@ -113,9 +113,12 @@ export type PublicTrack = Omit<
   // of this track everywhere; in a playlist listing, plays that came through
   // THAT playlist. See lib/plays.ts.
   plays?: number;
+  // Locker tags, sorted. Present on the library, playlist and share-invite
+  // listings and the tag routes; never on /public/v1.
+  tags?: string[];
 };
 
-export type TrackExtras = { position?: number; playlistIds?: string[]; plays?: number };
+export type TrackExtras = { position?: number; playlistIds?: string[]; plays?: number; tags?: string[] };
 
 export function publicTrack(
   row: TrackRow,
@@ -152,5 +155,6 @@ export function publicTrack(
     ...(extras.position !== undefined ? { position: extras.position } : {}),
     ...(extras.playlistIds !== undefined ? { playlistIds: extras.playlistIds } : {}),
     ...(extras.plays !== undefined ? { plays: extras.plays } : {}),
+    ...(extras.tags !== undefined ? { tags: extras.tags } : {}),
   };
 }

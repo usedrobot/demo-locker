@@ -208,3 +208,46 @@ describe("TrackList — reachable without a mouse", () => {
     expect(playMock).toHaveBeenCalledTimes(1);
   });
 });
+
+// Tags on rows, and the [#] control that opens the editor.
+describe("TrackList tags", () => {
+  const tagged = { ...track, tags: ["acoustic", "demo"] } as unknown as Track;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  function renderTagged(canTag?: boolean, onSelect?: (id: string) => void) {
+    act(() => {
+      root.render(
+        <TrackList tracks={[tagged]} playlistId="p1" canTag={canTag} onSelect={onSelect} onTrackChange={() => {}} tagSuggestions={[]} />,
+      );
+    });
+  }
+  const tagButton = () => container.querySelector<HTMLButtonElement>('button[aria-label^="Edit tags"]');
+
+  it("shows the track's tags on its row", () => {
+    renderTagged(false);
+    expect(container.textContent).toContain("acoustic");
+    expect(container.textContent).toContain("demo");
+  });
+
+  it("has no [#] control unless canTag", () => {
+    renderTagged(false);
+    expect(tagButton()).toBeNull();
+    expect(container.querySelector("input")).toBeNull();
+  });
+
+  it("opens the editor from [#] without selecting or playing the row", () => {
+    const onSelect = vi.fn();
+    renderTagged(true, onSelect);
+    expect(container.querySelector("input")).toBeNull();
+    act(() => tagButton()!.click());
+    expect(container.querySelector("input")).not.toBeNull();
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(playMock).not.toHaveBeenCalled();
+  });
+});

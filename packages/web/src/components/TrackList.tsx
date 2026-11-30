@@ -1,4 +1,4 @@
-import { useState, useEffect, type ReactNode, type CSSProperties } from "react";
+import { useState, useEffect, Fragment, type ReactNode, type CSSProperties } from "react";
 import {
   DndContext,
   KeyboardSensor,
@@ -23,6 +23,7 @@ import { tracks as tracksApi, playlists as playlistsApi } from "../lib/api";
 import { player } from "../lib/audio";
 import Attribution from "./Attribution";
 import PlayCount from "./PlayCount";
+import TagEditor from "./TagEditor";
 
 type Props = {
   tracks: Track[];
@@ -39,6 +40,12 @@ type Props = {
   playlistId?: string;
   selectedId?: string | null;
   onSelect?: (id: string) => void;
+  // Locker members may tag; readers (share links) see tags but get no editor.
+  canTag?: boolean;
+  // The locker's existing tags, offered as completions in the editor.
+  tagSuggestions?: string[];
+  // Receives the server's updated track after a tag is added or removed.
+  onTrackChange?: (track: Track) => void;
 };
 
 function formatDuration(s: number): string {
@@ -154,12 +161,13 @@ function SortableRow({
   );
 }
 
-export default function TrackList({ tracks, playlistId, onReorder, onRemove, selectedId, onSelect }: Props) {
+export default function TrackList({ tracks, playlistId, onReorder, onRemove, selectedId, onSelect, canTag, tagSuggestions, onTrackChange }: Props) {
   const canReorder = !!onReorder;
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   // A refused detach used to be an unhandled rejection — the row simply stayed
   // put with nothing on screen.
   const [removeError, setRemoveError] = useState("");
+  const [tagEditId, setTagEditId] = useState<string | null>(null);
   const [playerState, setPlayerState] = useState(player.getState());
 
   useEffect(() => player.subscribe(setPlayerState), []);
@@ -246,8 +254,8 @@ export default function TrackList({ tracks, playlistId, onReorder, onRemove, sel
         const isSelected = selectedId === track.id;
 
         return (
+          <Fragment key={track.id}>
           <SortableRow
-            key={track.id}
             id={track.id}
             index={i}
             canReorder={canReorder}
@@ -317,6 +325,13 @@ export default function TrackList({ tracks, playlistId, onReorder, onRemove, sel
               </span>
             )}
 
+            {/* Tags: small and dim, read-only here (edit via [#]) */}
+            {track.tags && track.tags.length > 0 && (
+              <span style={{ color: "var(--fg-dim)", fontSize: "11px" }}>
+                {track.tags.map((t) => `#${t}`).join(" ")}
+              </span>
+            )}
+
             {/* Plays through this playlist (absent on the invite view) */}
             <PlayCount count={track.plays} scope="playlist" />
 
@@ -342,6 +357,30 @@ export default function TrackList({ tracks, playlistId, onReorder, onRemove, sel
             >
               [↓]
             </a>
+
+            {canTag && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setTagEditId(tagEditId === track.id ? null : track.id);
+                }}
+                title="Edit tags"
+                aria-label={`Edit tags for ${track.title}`}
+                aria-expanded={tagEditId === track.id}
+                style={{
+                  background: "none",
+                  border: "none",
+                  color: tagEditId === track.id ? "var(--accent)" : "var(--fg-dim)",
+                  fontFamily: "var(--font)",
+                  fontSize: "12px",
+                  cursor: "pointer",
+                  padding: "0 0.25rem",
+                }}
+              >
+                [#]
+              </button>
+            )}
 
             {/* Remove-from-playlist button — detaches, never destroys */}
             {onRemove && (
@@ -371,6 +410,16 @@ export default function TrackList({ tracks, playlistId, onReorder, onRemove, sel
             {/* Progress bar for playing track */}
             <ProgressBar trackId={track.id} />
           </SortableRow>
+          {canTag && tagEditId === track.id && (
+            <div style={{ padding: "0.4rem 0.25rem 0.5rem 3rem", borderBottom: "1px solid var(--border)" }}>
+              <TagEditor
+                track={track}
+                suggestions={tagSuggestions ?? []}
+                onChange={(t) => onTrackChange?.(t)}
+              />
+            </div>
+          )}
+          </Fragment>
         );
       })}
       </SortableContext>
